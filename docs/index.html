@@ -240,11 +240,27 @@
     #lightbox.open { display: flex; }
     #lightbox img { max-width: 94vw; max-height: 90vh; border-radius: 10px; border: 1px solid var(--border-strong); }
 
+    .theme-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px;
+    }
+    figure.theme-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      padding: 10px 10px 9px; text-align: center; transition: border-color 0.15s ease;
+    }
+    figure.theme-card:hover { border-color: var(--border-hover); }
+    figure.theme-card img {
+      width: 100%; height: auto; display: block; border-radius: 7px;
+      border: 1px solid rgba(255,255,255,0.06); cursor: zoom-in;
+    }
+    figure.theme-card figcaption {
+      margin-top: 7px; font-size: 12px; color: var(--muted); font-weight: 500;
+    }
     @media (max-width: 820px) {
       .hero { padding: 60px 0 36px; }
       .stats { grid-template-columns: repeat(2, 1fr); }
       .features, .steps { grid-template-columns: 1fr 1fr; }
       .shot-grid, .shot-grid-2 { grid-template-columns: 1fr; }
+      .theme-grid { grid-template-columns: repeat(2, 1fr); }
     }
     @media (max-width: 540px) {
       .features, .steps { grid-template-columns: 1fr; }
@@ -261,8 +277,10 @@
       </a>
       <div class="nav-links">
         <a href="#features">Features</a>
+        <a href="#themes">Themes</a>
         <a href="#screenshots">Interface</a>
         <a href="#install">Install</a>
+        <a href="https://github.com/tsid001/Tmonitor/issues/new/choose" target="_blank" rel="noopener">Feedback</a>
         <a href="https://github.com/tsid001/Tmonitor" target="_blank" rel="noopener">GitHub</a>
         <a class="nav-dl" href="./downloads/tmonitor.exe" download="tmonitor.exe">Download</a>
       </div>
@@ -289,7 +307,7 @@
           Source
         </a>
       </div>
-      <div class="meta">861 KB Windows <i>·</i> 1.64 MB Linux static ELF <i>·</i> No admin required <i>·</i> Open source</div>
+      <div class="meta">875 KB Windows <i>·</i> 1.64 MB Linux static ELF <i>·</i> No admin required <i>·</i> Open source</div>
 
       <div class="preview-strip">
         <img src="./screenshots/taskbar.png" alt="Tmonitor docked on the Windows 11 taskbar" data-zoom />
@@ -298,7 +316,7 @@
     </header>
 
     <div class="stats">
-      <div class="stat"><b>861 KB</b><span>Single executable</span></div>
+      <div class="stat"><b>875 KB</b><span>Single executable</span></div>
       <div class="stat"><b>15</b><span>Sensors</span></div>
       <div class="stat"><b>10</b><span>Display styles</span></div>
       <div class="stat"><b>16</b><span>Color themes</span></div>
@@ -341,6 +359,45 @@
       </div>
     </section>
 
+    <section id="themes">
+      <h2>Themes at 50% BG opacity</h2>
+      <p class="sec-sub">Real Windows 11 taskbar captures showing built-in presets with 50% background transparency.</p>
+      <div class="theme-grid">
+        <figure class="theme-card">
+          <img src="./screenshots/themes/obsidian.png" alt="Obsidian theme at 50% BG opacity" data-zoom />
+          <figcaption>Obsidian</figcaption>
+        </figure>
+        <figure class="theme-card">
+          <img src="./screenshots/themes/catppuccin.png" alt="Catppuccin Mocha theme at 50% BG opacity" data-zoom />
+          <figcaption>Catppuccin Mocha</figcaption>
+        </figure>
+        <figure class="theme-card">
+          <img src="./screenshots/themes/tokyo-night.png" alt="Tokyo Night theme at 50% BG opacity" data-zoom />
+          <figcaption>Tokyo Night</figcaption>
+        </figure>
+        <figure class="theme-card">
+          <img src="./screenshots/themes/dracula.png" alt="Dracula theme at 50% BG opacity" data-zoom />
+          <figcaption>Dracula</figcaption>
+        </figure>
+        <figure class="theme-card">
+          <img src="./screenshots/themes/nord.png" alt="Nord theme at 50% BG opacity" data-zoom />
+          <figcaption>Nord</figcaption>
+        </figure>
+        <figure class="theme-card">
+          <img src="./screenshots/themes/cyber-neon.png" alt="Cyber Neon theme at 50% BG opacity" data-zoom />
+          <figcaption>Cyber Neon</figcaption>
+        </figure>
+        <figure class="theme-card">
+          <img src="./screenshots/themes/gruvbox.png" alt="Gruvbox Dark theme at 50% BG opacity" data-zoom />
+          <figcaption>Gruvbox Dark</figcaption>
+        </figure>
+        <figure class="theme-card">
+          <img src="./screenshots/themes/emerald-slate.png" alt="Emerald Slate theme at 50% BG opacity" data-zoom />
+          <figcaption>Emerald Slate</figcaption>
+        </figure>
+      </div>
+    </section>
+
     <section id="screenshots">
       <h2>Interface</h2>
       <p class="sec-sub">Captured on Windows 11 with the release build. Click any image to enlarge.</p>
@@ -370,22 +427,26 @@
       <div class="shot-grid-2">
         <figure class="shot">
           <img src="./screenshots/settings-sensor.png" alt="Per-sensor configuration" data-zoom />
-          <figcaption><strong>Sensor Config</strong> — Dynamic options scoped to each enabled sensor.</figcaption>
+          <figcaption><strong>Sensor Config</strong> — Independent Show Visual, Show Label &amp; Show Text controls, plus highlighted Feedback / Bug access.</figcaption>
         </figure>
+        <figure class="shot">
+          <img src="./screenshots/feedback.png" alt="Anonymous feedback and bug report dialog" data-zoom />
+          <figcaption><strong>Feedback &amp; Bug Reports</strong> — Optional, anonymous system info preview with one-click clipboard copy or pre-filled GitHub issue.</figcaption>
+        </figure>
+      </div>
+
+      <div class="shot-grid-2">
         <figure class="shot">
           <img src="./screenshots/linux-preview.png" alt="Tmonitor Linux Beta preview" data-zoom />
           <figcaption><strong>Linux Build <span class="beta-pill">Beta</span></strong> — Pure-Rust static binary (X11 / XWayland) with matching UI and live telemetry.</figcaption>
         </figure>
-      </div>
-
-      <div class="cta-card" style="margin-top:14px;flex-direction:row;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:18px;">
-        <div>
+        <div class="cta-card">
           <h3>Download Tmonitor</h3>
-          <p style="margin-bottom:0;max-width:420px;">Single portable binary. No installer, no account, no background service.</p>
-        </div>
-        <div style="display:flex;flex-wrap:wrap;gap:10px;">
-          <a class="btn btn-primary" href="./downloads/tmonitor.exe" download="tmonitor.exe">Windows (.exe)</a>
-          <a class="btn btn-secondary" href="./downloads/tmonitor-linux" download="tmonitor-linux">Linux <span class="beta-pill">Beta</span></a>
+          <p>Single portable binary. No installer, no account, no background service.</p>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;">
+            <a class="btn btn-primary" href="./downloads/tmonitor.exe" download="tmonitor.exe">Windows (.exe)</a>
+            <a class="btn btn-secondary" href="./downloads/tmonitor-linux" download="tmonitor-linux">Linux <span class="beta-pill">Beta</span></a>
+          </div>
         </div>
       </div>
     </section>

@@ -2,10 +2,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use windows::core::{w, HSTRING, PCWSTR};
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    CreateFontW, DeleteObject, GetStockObject, InvalidateRect, SetBkMode, HBRUSH, HFONT,
-    TRANSPARENT, WHITE_BRUSH,
+    CreateFontW, CreatePen, CreateSolidBrush, DeleteObject, DrawTextW, FillRect, GetStockObject,
+    InvalidateRect, RoundRect, SelectObject, SetBkMode, SetTextColor, DT_CENTER, DT_SINGLELINE,
+    DT_VCENTER, HBRUSH, HFONT, PS_SOLID, TRANSPARENT, WHITE_BRUSH,
 };
 use windows::Win32::UI::Controls::Dialogs::{
     ChooseColorW, CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW,
@@ -27,6 +28,22 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_HSCROLL, WM_NOTIFY, WM_SETFONT, WM_SETICON, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD,
     WS_CLIPSIBLINGS, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
+const BS_OWNERDRAW_FLAG: u32 = 0x0000_000B;
+const WM_DRAWITEM_MSG: u32 = 0x002B;
+const ODS_SELECTED_FLAG: u32 = 0x0001;
+
+#[repr(C)]
+struct DrawItemStruct {
+    ctl_type: u32,
+    ctl_id: u32,
+    item_id: u32,
+    item_action: u32,
+    item_state: u32,
+    hwnd_item: HWND,
+    hdc: windows::Win32::Graphics::Gdi::HDC,
+    rc_item: RECT,
+    item_data: usize,
+}
 
 const TBM_GETPOS: u32 = 0x0400;
 const TBM_SETPOS: u32 = 0x0405;
@@ -74,6 +91,7 @@ const ID_BTN_FOLDER: usize = 2005;
 const ID_BTN_CLOSE: usize = 2006;
 const ID_BTN_RESET_NET: usize = 2007;
 const ID_BTN_OPEN_NETMGR: usize = 2008;
+const ID_BTN_FEEDBACK: usize = 2009;
 
 // Tab 0: General
 const ID_CHK_AUTOSTART: usize = 2101;
@@ -153,6 +171,7 @@ const ID_EDT_SC_LINEW: usize = 2329;
 const ID_LBL_SC_HVAR: usize = 2330;
 const ID_CMB_SC_HVAR: usize = 2331;
 const ID_CHK_SC_SHOW_LBL: usize = 2334;
+const ID_CHK_SC_SHOW_TXT: usize = 2335;
 
 // Tab 3: Appearance & Global Graphs
 const ID_CMB_STYLE: usize = 2401;
@@ -491,8 +510,9 @@ unsafe fn build_ui(hwnd: HWND, st: &mut SettingsState) {
     add_btn(hwnd, p2, f, "Pick", 240, 133, 56, 25, ID_BTN_SC_PICK);
     add_btn(hwnd, p2, f, "Reset", 304, 133, 60, 25, ID_BTN_SC_CLEAR_COL);
 
-    add_check(hwnd, p2, f, "Show Visual", 28, 174, 140, ID_CHK_SC_GRAPH);
-    add_check(hwnd, p2, f, "Show Label", 180, 174, 140, ID_CHK_SC_SHOW_LBL);
+    add_check(hwnd, p2, f, "Show Visual", 28, 174, 125, ID_CHK_SC_GRAPH);
+    add_check(hwnd, p2, f, "Show Label", 164, 174, 125, ID_CHK_SC_SHOW_LBL);
+    add_check(hwnd, p2, f, "Show Text", 300, 174, 125, ID_CHK_SC_SHOW_TXT);
     add_ctrl(hwnd, p2, f, w!("STATIC"), "Visual", 0, 28, 207, 90, 20, ID_LBL_SC_GSTYLE);
     let gs: Vec<&str> = SensorGraphStyle::all().iter().map(|s| s.name()).collect();
     add_combo(hwnd, p2, f, 132, 204, 205, ID_CMB_SC_GSTYLE, &gs);
@@ -630,9 +650,10 @@ unsafe fn build_ui(hwnd: HWND, st: &mut SettingsState) {
     add_btn(hwnd, p4, f, "Import", 136, 422, 96, 28, ID_BTN_IMPORT);
     add_btn(hwnd, p4, f, "Folder", 244, 422, 96, 28, ID_BTN_FOLDER);
 
-    // Bottom persistent action bar
+    // Bottom persistent action bar (Feedback / Bug Report highlighted in accent blue)
     let mut bar = Vec::new();
-    add_btn(hwnd, &mut bar, f, "Reset Defaults", 12, 506, 120, 32, ID_BTN_RESET);
+    add_btn(hwnd, &mut bar, f, "Reset Defaults", 12, 506, 114, 32, ID_BTN_RESET);
+    add_ctrl(hwnd, &mut bar, f, w!("BUTTON"), "Feedback / Bug", BS_OWNERDRAW_FLAG | WS_TABSTOP.0, 134, 506, 128, 32, ID_BTN_FEEDBACK);
     add_btn(hwnd, &mut bar, f, "Apply && Save", 368, 506, 108, 32, ID_BTN_APPLY);
     add_btn(hwnd, &mut bar, f, "Close", 485, 506, 82, 32, ID_BTN_CLOSE);
     for b in bar { let _ = ShowWindow(b, SW_SHOW); }
@@ -823,6 +844,7 @@ unsafe fn load_sensor_profile_ui(hwnd: HWND, st: &SettingsState) {
     stxt(hwnd, ID_EDT_SC_COLOR, &prof.custom_color.map(fmt_hex).unwrap_or_default());
     schk(hwnd, ID_CHK_SC_GRAPH, prof.graph_enabled);
     schk(hwnd, ID_CHK_SC_SHOW_LBL, prof.show_label);
+    schk(hwnd, ID_CHK_SC_SHOW_TXT, prof.show_text);
     scmb(hwnd, ID_CMB_SC_GSTYLE, SensorGraphStyle::all().iter().position(|&s| s == prof.graph_style).unwrap_or(0) as i32);
     scmb(hwnd, ID_CMB_SC_HVAR, HistogramVariant::all().iter().position(|&v| v == prof.hist_variant).unwrap_or(0) as i32);
     stxt(hwnd, ID_EDT_SC_FILL, &cfg.graph_fill_alpha.to_string());
@@ -848,11 +870,13 @@ unsafe fn save_sensor_profile_ui(hwnd: HWND, st: &SettingsState) {
     let mut cfg = st.cfg.borrow_mut();
     let graph_on = gchk(hwnd, ID_CHK_SC_GRAPH);
     let show_lbl = gchk(hwnd, ID_CHK_SC_SHOW_LBL);
+    let show_txt = gchk(hwnd, ID_CHK_SC_SHOW_TXT);
     let entry = cfg.sensor_profiles.entry(key).or_default();
     entry.custom_label = gtxt(hwnd, ID_EDT_SC_LABEL);
     let col_txt = gtxt(hwnd, ID_EDT_SC_COLOR);
     entry.custom_color = if col_txt.is_empty() { None } else { Some(parse_hex(&col_txt, 0x60A5FA)) };
     entry.show_label = show_lbl;
+    entry.show_text = show_txt;
     entry.graph_enabled = graph_on;
     let gi = gcmb(hwnd, ID_CMB_SC_GSTYLE).clamp(0, SensorGraphStyle::all().len() as i32 - 1) as usize;
     entry.graph_style = SensorGraphStyle::all()[gi];
@@ -1074,6 +1098,38 @@ unsafe extern "system" fn settings_wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM
             let _ = SetBkMode(hdc, TRANSPARENT);
             LRESULT(GetStockObject(WHITE_BRUSH).0 as isize)
         }
+        WM_DRAWITEM_MSG => {
+            let dis = &*(lparam.0 as *const DrawItemStruct);
+            if dis.ctl_id as usize == ID_BTN_FEEDBACK {
+                let pressed = (dis.item_state & ODS_SELECTED_FLAG) != 0;
+                let bg = if pressed { COLORREF(0x00BD561D) } else { COLORREF(0x00EB6325) }; // #2563EB accent blue (BGR)
+                let brd = COLORREF(0x00D84E1D);
+                let bg_clear = CreateSolidBrush(COLORREF(0x00FFFFFF));
+                FillRect(dis.hdc, &dis.rc_item, bg_clear);
+                let _ = DeleteObject(bg_clear);
+                let br = CreateSolidBrush(bg);
+                let pn = CreatePen(PS_SOLID, 1, brd);
+                let ob = SelectObject(dis.hdc, br);
+                let op = SelectObject(dis.hdc, pn);
+                let _ = RoundRect(dis.hdc, dis.rc_item.left, dis.rc_item.top, dis.rc_item.right, dis.rc_item.bottom, 6, 6);
+                SelectObject(dis.hdc, ob);
+                SelectObject(dis.hdc, op);
+                let _ = DeleteObject(br);
+                let _ = DeleteObject(pn);
+                let _ = SetBkMode(dis.hdc, TRANSPARENT);
+                let _ = SetTextColor(dis.hdc, COLORREF(0x00FFFFFF));
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut SettingsState;
+                if !ptr.is_null() {
+                    let of = SelectObject(dis.hdc, (*ptr).font);
+                    let mut rc = dis.rc_item;
+                    let mut lbl: Vec<u16> = "Feedback / Bug".encode_utf16().collect();
+                    DrawTextW(dis.hdc, &mut lbl, &mut rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                    SelectObject(dis.hdc, of);
+                }
+                return LRESULT(1);
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
         WM_HSCROLL => {
             let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut SettingsState;
             if !ptr.is_null() {
@@ -1219,6 +1275,7 @@ unsafe extern "system" fn settings_wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM
                     }
                     ID_BTN_RESET_NET => { let _ = PostMessageW(st.owner, WM_RESET_NET_REQ, WPARAM(0), LPARAM(0)); }
                     ID_BTN_OPEN_NETMGR => { let _ = PostMessageW(st.owner, WM_OPEN_NETMGR_REQ, WPARAM(0), LPARAM(0)); }
+                    ID_BTN_FEEDBACK => { crate::feedback::open_feedback_window(hwnd, &st.cfg); }
                     ID_BTN_EXCL_ADD => {
                         let txt = gtxt(hwnd, ID_EDT_EXCL_INPUT);
                         if !txt.is_empty() {
@@ -1348,7 +1405,7 @@ unsafe extern "system" fn settings_wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM
                             }
                         } else if matches!(
                             id,
-                            ID_CHK_SC_GRAPH | ID_CHK_SC_SHOW_LBL | ID_CHK_SC_BAT_ICON | ID_CHK_SC_CPU_TINL
+                            ID_CHK_SC_GRAPH | ID_CHK_SC_SHOW_LBL | ID_CHK_SC_SHOW_TXT | ID_CHK_SC_BAT_ICON | ID_CHK_SC_CPU_TINL
                                 | ID_CMB_SC_GSTYLE | ID_CMB_SC_HVAR | ID_CMB_SC_DISK_LAY
                                 | ID_CMB_SC_RAMFMT | ID_CMB_SC_GPUFMT | ID_CMB_SC_NETUNIT
                         ) {

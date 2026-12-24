@@ -2,6 +2,7 @@
 
 mod autostart;
 mod config;
+mod feedback;
 mod metrics;
 mod popup;
 mod renderer;

@@ -1,0 +1,17 @@
+name: Feedback / Idea
+description: Share feedback or suggest a feature
+title: "[Feedback] "
+labels: ["feedback"]
+body:
+  - type: textarea
+    id: details
+    attributes:
+      label: Feedback or suggestion
+      description: Keep it brief — what would make Tmonitor better?
+    validations:
+      required: true
+  - type: textarea
+    id: sysinfo
+    attributes:
+      label: Anonymous System Info (optional)
+      render: text

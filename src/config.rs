@@ -136,6 +136,7 @@ pub struct SensorProfile {
     pub custom_label: String,       // empty = use default
     pub custom_color: Option<u32>,  // None = use theme color
     pub show_label: bool,
+    pub show_text: bool,
     pub graph_enabled: bool,
     pub graph_style: SensorGraphStyle,
     pub hist_variant: HistogramVariant,
@@ -149,6 +150,7 @@ impl Default for SensorProfile {
             custom_label: String::new(),
             custom_color: None,
             show_label: true,
+            show_text: true,
             graph_enabled: false,
             graph_style: SensorGraphStyle::Histogram,
             hist_variant: HistogramVariant::FilledArea,

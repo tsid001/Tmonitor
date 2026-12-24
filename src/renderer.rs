@@ -555,6 +555,7 @@ struct MetricSlot {
     is_net: bool,
     is_battery: bool,
     show_label: bool,
+    show_text: bool,
     has_graph: bool,
     graph_style: SensorGraphStyle,
     hist_variant: HistogramVariant,
@@ -673,26 +674,28 @@ fn build_slots(
         };
 
         let tw = if is_net {
-            if inline {
+            if !prof.show_text {
+                0.0
+            } else if inline {
                 surf.measure_text_w(&mv_top, net_fmt) + 6.0 * scale + surf.measure_text_w(&mv_bot, net_fmt)
             } else {
                 surf.measure_text_w(&mv_top, net_fmt).max(surf.measure_text_w(&mv_bot, net_fmt))
             }
         } else if inline {
-            if prof.show_label {
-                dot_w + surf.measure_text_w(&eff_label, lbl_fmt) + 4.0 * scale + surf.measure_text_w(&mv_top, val_fmt)
-            } else {
-                dot_w + surf.measure_text_w(&mv_top, val_fmt)
-            }
+            let lw = if prof.show_label { surf.measure_text_w(&eff_label, lbl_fmt) } else { 0.0 };
+            let vw = if prof.show_text { surf.measure_text_w(&mv_top, val_fmt) } else { 0.0 };
+            let gap_lv = if prof.show_label && prof.show_text { 4.0 * scale } else { 0.0 };
+            dot_w + lw + gap_lv + vw
         } else if is_bat && cfg.battery_use_icon {
-            (16.0 * scale).max(surf.measure_text_w(&mv_top, val_fmt))
-        } else if prof.show_label {
-            (dot_w + surf.measure_text_w(&eff_label, lbl_fmt)).max(surf.measure_text_w(&mv_top, val_fmt))
+            let vw = if prof.show_text { surf.measure_text_w(&mv_top, val_fmt) } else { 0.0 };
+            (16.0 * scale).max(vw)
         } else {
-            surf.measure_text_w(&mv_top, val_fmt)
+            let lw = if prof.show_label { dot_w + surf.measure_text_w(&eff_label, lbl_fmt) } else { 0.0 };
+            let vw = if prof.show_text { surf.measure_text_w(&mv_top, val_fmt) } else { 0.0 };
+            lw.max(vw)
         };
-        // Extra anti-clip breathing room (+8px) so degree signs & bold digits never clip
-        let tight_tw = tw + 8.0 * scale;
+        // Extra anti-clip breathing room (+8px) so degree signs & bold digits never clip; keep tight if no text/label
+        let tight_tw = if tw > 0.0 { tw + 8.0 * scale } else { 0.0 };
         let stack_add = if stacked.is_empty() {
             0.0
         } else if stacked_h {
@@ -726,6 +729,7 @@ fn build_slots(
             is_net,
             is_battery: is_bat,
             show_label: prof.show_label,
+            show_text: prof.show_text,
             has_graph: has_g,
             graph_style: prof.graph_style,
             hist_variant: prof.hist_variant,
@@ -1177,15 +1181,17 @@ pub fn render_taskbar_strip(
 
             // Draw slot content
             if slot.is_net {
-                if let (Some(bd), Some(bu)) = (surf.make_brush(colors.net_down, text_alpha), surf.make_brush(colors.net_up, text_alpha)) {
-                    if cfg.style == DisplayStyle::Inline {
-                        let w1 = surf.measure_text_w(&slot.value_top, &net_fmt);
-                        surf.draw_text(&slot.value_top, &net_fmt, D2D_RECT_F { left, top: 0.0, right: left + w1 + 2.0, bottom: hf }, &bd);
-                        surf.draw_text(&slot.value_bot, &net_fmt, D2D_RECT_F { left: left + w1 + 6.0 * scale, top: 0.0, right: text_right, bottom: hf }, &bu);
-                    } else {
-                        let mid = hf * 0.5;
-                        surf.draw_text(&slot.value_top, &net_fmt, D2D_RECT_F { left, top: 2.0 * scale, right: text_right, bottom: mid + 1.0 * scale }, &bd);
-                        surf.draw_text(&slot.value_bot, &net_fmt, D2D_RECT_F { left, top: mid - 1.0 * scale, right: text_right, bottom: hf - 2.0 * scale }, &bu);
+                if slot.show_text {
+                    if let (Some(bd), Some(bu)) = (surf.make_brush(colors.net_down, text_alpha), surf.make_brush(colors.net_up, text_alpha)) {
+                        if cfg.style == DisplayStyle::Inline {
+                            let w1 = surf.measure_text_w(&slot.value_top, &net_fmt);
+                            surf.draw_text(&slot.value_top, &net_fmt, D2D_RECT_F { left, top: 0.0, right: left + w1 + 2.0, bottom: hf }, &bd);
+                            surf.draw_text(&slot.value_bot, &net_fmt, D2D_RECT_F { left: left + w1 + 6.0 * scale, top: 0.0, right: text_right, bottom: hf }, &bu);
+                        } else {
+                            let mid = hf * 0.5;
+                            surf.draw_text(&slot.value_top, &net_fmt, D2D_RECT_F { left, top: 2.0 * scale, right: text_right, bottom: mid + 1.0 * scale }, &bd);
+                            surf.draw_text(&slot.value_bot, &net_fmt, D2D_RECT_F { left, top: mid - 1.0 * scale, right: text_right, bottom: hf - 2.0 * scale }, &bu);
+                        }
                     }
                 }
             } else if cfg.style == DisplayStyle::Inline {
@@ -1206,44 +1212,55 @@ pub fn render_taskbar_strip(
                         surf.draw_text(&slot.label, &lbl_fmt, D2D_RECT_F { left: tx, top: 0.0, right: tx + lw + 2.0, bottom: hf }, lb);
                         tx += lw + 4.0 * scale;
                     }
-                    surf.draw_text(&slot.value_top, &val_fmt, D2D_RECT_F { left: tx, top: 0.0, right: text_right, bottom: hf }, &tb);
+                    if slot.show_text {
+                        surf.draw_text(&slot.value_top, &val_fmt, D2D_RECT_F { left: tx, top: 0.0, right: text_right, bottom: hf }, &tb);
+                    }
                 }
             } else if cfg.style == DisplayStyle::DualRow {
                 let mid = hf * 0.5;
                 if let (Some(ref lb), Some(vb)) = (&label_brush, surf.make_brush(colors.text, text_alpha)) {
-                    if slot.show_label {
+                    if slot.show_label && slot.show_text {
                         surf.draw_text(&slot.label, &lbl_fmt, D2D_RECT_F { left: style_x, top: 2.0 * scale, right: text_right, bottom: mid }, lb);
                         surf.draw_text(&slot.value_top, &val_fmt, D2D_RECT_F { left: style_x, top: mid - 1.0, right: text_right, bottom: hf - 2.0 * scale }, &vb);
-                    } else {
+                    } else if slot.show_label {
+                        surf.draw_text(&slot.label, &lbl_fmt, D2D_RECT_F { left: style_x, top: 0.0, right: text_right, bottom: hf }, lb);
+                    } else if slot.show_text {
                         surf.draw_text(&slot.value_top, &val_fmt, D2D_RECT_F { left: style_x, top: 0.0, right: text_right, bottom: hf }, &vb);
                     }
                 }
             } else {
                 let top_h = hf * 0.44;
                 let mut lx = style_x;
+                let only_top = !slot.show_text;
                 let drew_top = if slot.is_battery && cfg.battery_use_icon {
-                    surf.draw_battery_icon(lx, 5.0 * scale, 15.0 * scale, 8.5 * scale, snap.battery_percent, snap.battery_charging, slot.accent, text_alpha);
+                    let iy = if only_top { hf * 0.5 - 4.25 * scale } else { 5.0 * scale };
+                    surf.draw_battery_icon(lx, iy, 15.0 * scale, 8.5 * scale, snap.battery_percent, snap.battery_charging, slot.accent, text_alpha);
                     true
                 } else if slot.show_label {
+                    let ltop = if only_top { 0.0 } else { 2.0 * scale };
+                    let lbot = if only_top { hf } else { top_h + 1.5 * scale };
                     if cfg.show_accent_dots && !is_minimal {
                         if let Some(ab) = surf.make_brush(slot.accent, text_alpha) {
                             let r = 2.2 * scale;
-                            surf.rt.FillEllipse(&D2D1_ELLIPSE { point: D2D_POINT_2F { x: lx + r, y: top_h * 0.55 + 1.5 * scale }, radiusX: r, radiusY: r }, &ab);
+                            let ey = if only_top { hf * 0.5 } else { top_h * 0.55 + 1.5 * scale };
+                            surf.rt.FillEllipse(&D2D1_ELLIPSE { point: D2D_POINT_2F { x: lx + r, y: ey }, radiusX: r, radiusY: r }, &ab);
                         }
                         lx += 7.0 * scale;
                     }
                     if let Some(ref lb) = label_brush {
-                        surf.draw_text(&slot.label, &lbl_fmt, D2D_RECT_F { left: lx, top: 2.0 * scale, right: text_right, bottom: top_h + 1.5 * scale }, lb);
+                        surf.draw_text(&slot.label, &lbl_fmt, D2D_RECT_F { left: lx, top: ltop, right: text_right, bottom: lbot }, lb);
                     }
                     true
                 } else {
                     false
                 };
-                let val_color = if cfg.threshold_coloring && slot.pct >= cfg.warn_threshold { slot.accent } else { colors.text };
-                if let Some(vb) = surf.make_brush(val_color, text_alpha) {
-                    let bot_pad = if cfg.style == DisplayStyle::Bars { 5.0 * scale } else { 2.0 * scale };
-                    let val_top = if drew_top { top_h - 1.5 * scale } else { 0.0 };
-                    surf.draw_text(&slot.value_top, &val_fmt, D2D_RECT_F { left: style_x, top: val_top, right: text_right, bottom: hf - bot_pad }, &vb);
+                if slot.show_text {
+                    let val_color = if cfg.threshold_coloring && slot.pct >= cfg.warn_threshold { slot.accent } else { colors.text };
+                    if let Some(vb) = surf.make_brush(val_color, text_alpha) {
+                        let bot_pad = if cfg.style == DisplayStyle::Bars { 5.0 * scale } else { 2.0 * scale };
+                        let val_top = if drew_top { top_h - 1.5 * scale } else { 0.0 };
+                        surf.draw_text(&slot.value_top, &val_fmt, D2D_RECT_F { left: style_x, top: val_top, right: text_right, bottom: hf - bot_pad }, &vb);
+                    }
                 }
 
                 // Style #4: Horizontal mini progress bar
