@@ -1,5 +1,6 @@
 # Build artifacts
 /target/
+/linux/target/
 *.pdb
 
 # Temporary / local data files

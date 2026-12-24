@@ -1,0 +1,23 @@
+[package]
+name = "tmonitor"
+version = "1.0.0"
+edition = "2021"
+description = "Minimal, modern, native Rust system monitor for Linux (X11 / XWayland / WSLg)"
+
+[[bin]]
+name = "tmonitor-linux"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tiny-skia = "0.11"
+ab_glyph = "0.2"
+x11rb = { version = "0.13", features = ["randr"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true

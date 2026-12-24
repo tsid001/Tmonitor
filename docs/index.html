@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Tmonitor — Windows System Monitor</title>
-  <meta name="description" content="Native Rust system monitor for the Windows 10/11 taskbar and desktop. Single 860 KB portable binary with zero dependencies." />
+  <meta name="description" content="Native Rust system monitor for Windows 10/11 and Linux (Beta). Single portable binary with zero dependencies." />
   <link rel="icon" type="image/x-icon" href="./favicon.ico" />
   <style>
     :root {
@@ -209,6 +209,18 @@
     }
     .note strong { color: #d5dce6; font-weight: 600; }
 
+    .beta-pill {
+      display: inline-block;
+      margin-left: 6px; padding: 1.5px 7px; border-radius: 999px;
+      font-size: 10.5px; font-weight: 650; letter-spacing: 0.03em; text-transform: uppercase;
+      background: rgba(192, 132, 252, 0.16); color: var(--gpu);
+      border: 1px solid rgba(192, 132, 252, 0.35);
+      vertical-align: middle;
+    }
+    .btn-ghost {
+      background: transparent; border: 1px solid var(--border); color: var(--muted);
+    }
+    .btn-ghost:hover { color: var(--text); border-color: var(--border-strong); background: var(--surface); }
     footer {
       margin-top: 64px; padding: 26px 0 44px;
       border-top: 1px solid var(--border);
@@ -259,21 +271,25 @@
 
   <main id="top" class="container">
     <header class="hero">
-      <div class="eyebrow"><span class="dot"></span> Windows 10 &amp; 11 · Rust · Direct2D</div>
+      <div class="eyebrow"><span class="dot"></span> Windows 10/11 · Linux Beta · Rust</div>
       <h1>System telemetry,<br />quietly on your taskbar.</h1>
       <p class="lead">
-        CPU, RAM, GPU, network, FPS, and thermals in a single portable executable. Zero runtime dependencies. Zero clutter.
+        CPU, RAM, GPU, network, refresh rate, and thermals in a single portable binary. Zero dependencies. Zero clutter.
       </p>
       <div class="cta-row">
         <a class="btn btn-primary" href="./downloads/tmonitor.exe" download="tmonitor.exe">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Download for Windows
+          Windows (.exe)
         </a>
-        <a class="btn btn-secondary" href="https://github.com/tsid001/Tmonitor" target="_blank" rel="noopener">
-          View Source
+        <a class="btn btn-secondary" href="./downloads/tmonitor-linux" download="tmonitor-linux">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Linux x86_64 <span class="beta-pill">Beta</span>
+        </a>
+        <a class="btn btn-ghost" href="https://github.com/tsid001/Tmonitor" target="_blank" rel="noopener">
+          Source
         </a>
       </div>
-      <div class="meta">861 KB <i>·</i> Portable <i>·</i> No admin required <i>·</i> Open source</div>
+      <div class="meta">861 KB Windows <i>·</i> 1.64 MB Linux static ELF <i>·</i> No admin required <i>·</i> Open source</div>
 
       <div class="preview-strip">
         <img src="./screenshots/taskbar.png" alt="Tmonitor docked on the Windows 11 taskbar" data-zoom />
@@ -295,7 +311,7 @@
         <div class="card">
           <span class="swatch" style="background: var(--cpu);"></span>
           <h3>Complete Telemetry</h3>
-          <p>CPU, RAM, GPU, VRAM, network, peak speed, ping, temps (°C/°F), power, battery, disks, and compositor FPS.</p>
+          <p>CPU, RAM, GPU, VRAM, network, peak speed, ping, temps (°C/°F), power, battery, disks, and display Hz.</p>
         </div>
         <div class="card">
           <span class="swatch" style="background: var(--ram);"></span>
@@ -356,10 +372,20 @@
           <img src="./screenshots/settings-sensor.png" alt="Per-sensor configuration" data-zoom />
           <figcaption><strong>Sensor Config</strong> — Dynamic options scoped to each enabled sensor.</figcaption>
         </figure>
-        <div class="cta-card">
-          <h3>Tmonitor for Windows</h3>
-          <p>Single portable binary. No installer, no account, no background service.</p>
-          <a class="btn btn-primary" href="./downloads/tmonitor.exe" download="tmonitor.exe">Download tmonitor.exe</a>
+        <figure class="shot">
+          <img src="./screenshots/linux-preview.png" alt="Tmonitor Linux Beta preview" data-zoom />
+          <figcaption><strong>Linux Build <span class="beta-pill">Beta</span></strong> — Pure-Rust static binary (X11 / XWayland) with matching UI and live telemetry.</figcaption>
+        </figure>
+      </div>
+
+      <div class="cta-card" style="margin-top:14px;flex-direction:row;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:18px;">
+        <div>
+          <h3>Download Tmonitor</h3>
+          <p style="margin-bottom:0;max-width:420px;">Single portable binary. No installer, no account, no background service.</p>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;">
+          <a class="btn btn-primary" href="./downloads/tmonitor.exe" download="tmonitor.exe">Windows (.exe)</a>
+          <a class="btn btn-secondary" href="./downloads/tmonitor-linux" download="tmonitor-linux">Linux <span class="beta-pill">Beta</span></a>
         </div>
       </div>
     </section>
@@ -375,7 +401,7 @@
         <div class="card">
           <div class="step-num">2</div>
           <h3>Launch</h3>
-          <p>Run directly. Settings persist in <code>%APPDATA%\Tmonitor</code>.</p>
+          <p>Run <code>tmonitor.exe</code> directly, or on Linux: <code>chmod +x tmonitor-linux &amp;&amp; ./tmonitor-linux</code>.</p>
         </div>
         <div class="card">
           <div class="step-num">3</div>
@@ -385,7 +411,7 @@
       </div>
 
       <div class="note">
-        <strong>Technical notes:</strong> Runs with standard user privileges and no kernel drivers. FPS reflects DWM compositor frames; per-app network totals use TCP socket attribution; CPU temperature and power depend on hardware sensor exposure. For unsigned binary warnings, select <em>More info → Run anyway</em> or build via <code>cargo build --release</code>.
+        <strong>Technical notes:</strong> Standard user privileges with no kernel drivers. FPS displays the active monitor refresh rate (Hz) via <code>EnumDisplaySettingsW</code> on Windows and XRandR on Linux. Per-app network totals use TCP socket attribution; CPU temperature and power depend on hardware sensor exposure. The Linux build is in <strong>Beta</strong> (static X11/XWayland ELF; panel docking depends on compositor support).
       </div>
     </section>
 

@@ -7,6 +7,9 @@ use std::time::{Duration, Instant};
 use windows::core::{w, PCSTR, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
 use windows::Win32::Graphics::Dwm::{DwmGetCompositionTimingInfo, DWM_TIMING_INFO};
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS,
+};
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE,
 };
@@ -860,8 +863,6 @@ pub struct Telemetry {
     prev_proc_times: HashMap<u32, u64>,
     prev_proc_sample: Instant,
     last_proc_wall: Instant,
-    prev_dwm_frames: u64,
-    prev_dwm_time: Instant,
 }
 
 impl Drop for Telemetry {
@@ -969,14 +970,12 @@ impl Telemetry {
             prev_proc_times: HashMap::new(),
             prev_proc_sample: Instant::now(),
             last_proc_wall: Instant::now() - Duration::from_secs(10),
-            prev_dwm_frames: 0,
-            prev_dwm_time: Instant::now(),
         };
         // Prime initial counters
         t.sample_cpu(0.0);
         t.sample_net(cfg, 0.0, true);
         t.sample_ram();
-        t.sample_fps(0.0, true);
+        t.sample_fps();
         t
     }
 
@@ -1001,7 +1000,7 @@ impl Telemetry {
         self.sample_net(cfg, s, false);
         self.sample_battery();
         if cfg.show_fps {
-            self.sample_fps(s, false);
+            self.sample_fps();
         }
 
         let pdh_ok = self.pdh_gpu.as_mut().map(|p| p.collect()).unwrap_or(false);
@@ -1049,27 +1048,34 @@ impl Telemetry {
         }
     }
 
-    fn sample_fps(&mut self, smoothing: f32, prime_only: bool) {
-        let now = Instant::now();
-        let dt = now.duration_since(self.prev_dwm_time).as_secs_f64();
+    fn sample_fps(&mut self) {
         unsafe {
+            let mut dm = DEVMODEW {
+                dmSize: std::mem::size_of::<DEVMODEW>() as u16,
+                ..Default::default()
+            };
+            if EnumDisplaySettingsW(None, ENUM_CURRENT_SETTINGS, &mut dm).as_bool()
+                && dm.dmDisplayFrequency > 1
+            {
+                self.snapshot.fps = dm.dmDisplayFrequency as f32;
+                self.snapshot.fps_available = true;
+                return;
+            }
             let mut ti = DWM_TIMING_INFO {
                 cbSize: std::mem::size_of::<DWM_TIMING_INFO>() as u32,
                 ..Default::default()
             };
-            if DwmGetCompositionTimingInfo(windows::Win32::Foundation::HWND::default(), &mut ti).is_ok() {
-                let cur = if ti.cFrameDisplayed > 0 { ti.cFrameDisplayed } else { ti.cFrameConfirmed };
-                if !prime_only && dt > 0.05 && self.prev_dwm_frames > 0 && cur >= self.prev_dwm_frames {
-                    let df = (cur - self.prev_dwm_frames) as f64;
-                    let raw_fps = (df / dt).clamp(0.0, 500.0) as f32;
-                    self.snapshot.fps = ema_f32(self.snapshot.fps, raw_fps, smoothing);
+            if DwmGetCompositionTimingInfo(windows::Win32::Foundation::HWND::default(), &mut ti).is_ok()
+                && ti.rateRefresh.uiDenominator > 0
+            {
+                let hz = ti.rateRefresh.uiNumerator as f32 / ti.rateRefresh.uiDenominator as f32;
+                if hz > 1.0 && hz <= 1000.0 {
+                    self.snapshot.fps = hz.round();
                     self.snapshot.fps_available = true;
-                } else if prime_only {
-                    self.snapshot.fps_available = true;
+                    return;
                 }
-                self.prev_dwm_frames = cur;
-                self.prev_dwm_time = now;
             }
+            self.snapshot.fps_available = false;
         }
     }
 
