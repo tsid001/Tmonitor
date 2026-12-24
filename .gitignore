@@ -1,0 +1,16 @@
+# Build artifacts
+/target/
+*.pdb
+
+# Temporary / local data files
+*.tmp
+*.bak
+*.log
+config.json
+usage_history.json
+tmonitor_export.json
+network_usage_export.csv
+
+# OS / editor clutter
+.DS_Store
+Thumbs.db
