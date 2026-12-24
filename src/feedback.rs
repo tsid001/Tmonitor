@@ -1,44 +1,224 @@
 use std::cell::RefCell;
+use std::ffi::c_void;
 use std::rc::Rc;
 
+use serde_json::{json, Value};
 use windows::core::{w, HSTRING, PCWSTR};
-use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    CreateFontW, DeleteObject, EnumDisplaySettingsW, GetStockObject, SetBkMode,
-    DEVMODEW, ENUM_CURRENT_SETTINGS, HBRUSH, HFONT, TRANSPARENT, WHITE_BRUSH,
+    CreateFontW, DeleteObject, EnumDisplaySettingsW, GetStockObject, SetBkMode, DEVMODEW,
+    ENUM_CURRENT_SETTINGS, HBRUSH, HFONT, TRANSPARENT, WHITE_BRUSH,
 };
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
 };
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetDlgItem, GetWindowLongPtrW,
-    GetWindowTextW, IsWindow, LoadCursorW, RegisterClassW, SendMessageW, SetForegroundWindow,
-    SetWindowLongPtrW, SetWindowTextW, ShowWindow, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX,
-    BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, ES_AUTOHSCROLL,
-    ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, ES_WANTRETURN, GWLP_USERDATA, HMENU, ICON_BIG,
-    ICON_SMALL, IDC_ARROW, SW_SHOW, WM_CLOSE, WM_COMMAND, WM_CREATE, WM_CTLCOLORSTATIC,
-    WM_DESTROY, WM_SETFONT, WM_SETICON, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_OVERLAPPED,
-    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    GetWindowTextW, IsWindow, LoadCursorW, PostMessageW, RegisterClassW, SendMessageW,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowTextW, ShowWindow, BM_GETCHECK, BM_SETCHECK,
+    BS_AUTOCHECKBOX, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL,
+    ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, ES_WANTRETURN, GWLP_USERDATA, HMENU,
+    ICON_BIG, ICON_SMALL, IDC_ARROW, SW_SHOW, WM_APP, WM_CLOSE, WM_COMMAND, WM_CREATE,
+    WM_CTLCOLORSTATIC, WM_DESTROY, WM_SETFONT, WM_SETICON, WNDCLASSW, WS_BORDER, WS_CAPTION,
+    WS_CHILD, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
 use crate::config::AppConfig;
 use crate::settings::load_embedded_icon;
 
+/// Paste your deployed Cloudflare Worker URL here (no trailing slash), e.g.:
+/// "https://tmonitor-feedback.your-name.workers.dev"
+pub const FEEDBACK_ENDPOINT: &str = "";
+
 const REPO_ISSUES_URL: &str = "https://github.com/tsid001/Tmonitor/issues/new";
+const WM_FB_RESULT: u32 = WM_APP + 210;
 
 const ID_FB_TYPE: usize = 4101;
 const ID_FB_TITLE: usize = 4102;
 const ID_FB_BODY: usize = 4103;
 const ID_FB_SYSINFO: usize = 4104;
 const ID_FB_PREVIEW: usize = 4105;
-const ID_FB_COPY: usize = 4106;
-const ID_FB_SEND: usize = 4107;
-const ID_FB_CLOSE: usize = 4108;
-const ID_FB_STATUS: usize = 4109;
+const ID_FB_SEND: usize = 4106;
+const ID_FB_COPY: usize = 4107;
+const ID_FB_GITHUB: usize = 4108;
+const ID_FB_CLOSE: usize = 4109;
+const ID_FB_STATUS: usize = 4110;
+
+// Minimal zero-dependency WinHTTP bindings (built into Windows)
+#[link(name = "winhttp")]
+extern "system" {
+    fn WinHttpOpen(
+        agent: *const u16,
+        access_type: u32,
+        proxy: *const u16,
+        proxy_bypass: *const u16,
+        flags: u32,
+    ) -> *mut c_void;
+    fn WinHttpConnect(
+        session: *mut c_void,
+        server_name: *const u16,
+        server_port: u16,
+        reserved: u32,
+    ) -> *mut c_void;
+    fn WinHttpOpenRequest(
+        connect: *mut c_void,
+        verb: *const u16,
+        object_name: *const u16,
+        version: *const u16,
+        referrer: *const u16,
+        accept_types: *const *const u16,
+        flags: u32,
+    ) -> *mut c_void;
+    fn WinHttpSendRequest(
+        request: *mut c_void,
+        headers: *const u16,
+        headers_len: u32,
+        optional: *const c_void,
+        optional_len: u32,
+        total_len: u32,
+        context: usize,
+    ) -> i32;
+    fn WinHttpReceiveResponse(request: *mut c_void, reserved: *mut c_void) -> i32;
+    fn WinHttpQueryHeaders(
+        request: *mut c_void,
+        info_level: u32,
+        name: *const u16,
+        buffer: *mut c_void,
+        buffer_len: *mut u32,
+        index: *mut u32,
+    ) -> i32;
+    fn WinHttpReadData(
+        request: *mut c_void,
+        buffer: *mut c_void,
+        bytes_to_read: u32,
+        bytes_read: *mut u32,
+    ) -> i32;
+    fn WinHttpSetTimeouts(
+        handle: *mut c_void,
+        resolve: i32,
+        connect: i32,
+        send: i32,
+        receive: i32,
+    ) -> i32;
+    fn WinHttpCloseHandle(handle: *mut c_void) -> i32;
+}
+
+const WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY: u32 = 4;
+const WINHTTP_FLAG_SECURE: u32 = 0x0080_0000;
+const WINHTTP_QUERY_STATUS_CODE: u32 = 19;
+const WINHTTP_QUERY_FLAG_NUMBER: u32 = 0x2000_0000;
+
+fn parse_https_url(url: &str) -> Option<(String, u16, String)> {
+    let rest = url.trim().strip_prefix("https://")?;
+    let (host_port, path) = match rest.find('/') {
+        Some(i) => (&rest[..i], rest[i..].to_string()),
+        None => (rest, "/".to_string()),
+    };
+    let (host, port) = match host_port.split_once(':') {
+        Some((h, p)) => (h.to_string(), p.parse().ok()?),
+        None => (host_port.to_string(), 443),
+    };
+    if host.is_empty() {
+        return None;
+    }
+    Some((host, port, path))
+}
+
+fn post_json_https(url: &str, json_body: &str) -> Result<(u32, String), String> {
+    let (host, port, path) = parse_https_url(url).ok_or_else(|| "Invalid endpoint URL".to_string())?;
+    let agent: Vec<u16> = "Tmonitor/1.0\0".encode_utf16().collect();
+    let host_w: Vec<u16> = host.encode_utf16().chain(std::iter::once(0)).collect();
+    let verb_w: Vec<u16> = "POST\0".encode_utf16().collect();
+    let path_w: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    let hdr_w: Vec<u16> = "Content-Type: application/json\r\n\0".encode_utf16().collect();
+    let body = json_body.as_bytes();
+
+    unsafe {
+        let session = WinHttpOpen(agent.as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, std::ptr::null(), std::ptr::null(), 0);
+        if session.is_null() {
+            return Err("Network session failed".into());
+        }
+        WinHttpSetTimeouts(session, 5000, 5000, 8000, 10000);
+
+        let conn = WinHttpConnect(session, host_w.as_ptr(), port, 0);
+        if conn.is_null() {
+            WinHttpCloseHandle(session);
+            return Err("Connection failed".into());
+        }
+
+        let req = WinHttpOpenRequest(
+            conn,
+            verb_w.as_ptr(),
+            path_w.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            WINHTTP_FLAG_SECURE,
+        );
+        if req.is_null() {
+            WinHttpCloseHandle(conn);
+            WinHttpCloseHandle(session);
+            return Err("Request creation failed".into());
+        }
+
+        let sent = WinHttpSendRequest(
+            req,
+            hdr_w.as_ptr(),
+            (hdr_w.len() - 1) as u32,
+            body.as_ptr() as *const c_void,
+            body.len() as u32,
+            body.len() as u32,
+            0,
+        );
+        if sent == 0 || WinHttpReceiveResponse(req, std::ptr::null_mut()) == 0 {
+            WinHttpCloseHandle(req);
+            WinHttpCloseHandle(conn);
+            WinHttpCloseHandle(session);
+            return Err("Could not reach feedback server".into());
+        }
+
+        let mut status: u32 = 0;
+        let mut status_len = std::mem::size_of::<u32>() as u32;
+        let mut idx = 0u32;
+        let _ = WinHttpQueryHeaders(
+            req,
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            std::ptr::null(),
+            &mut status as *mut u32 as *mut c_void,
+            &mut status_len,
+            &mut idx,
+        );
+
+        let mut resp = Vec::new();
+        let mut buf = [0u8; 1024];
+        loop {
+            let mut read = 0u32;
+            if WinHttpReadData(req, buf.as_mut_ptr() as *mut c_void, buf.len() as u32, &mut read) == 0 || read == 0 {
+                break;
+            }
+            resp.extend_from_slice(&buf[..read as usize]);
+            if resp.len() > 8192 {
+                break;
+            }
+        }
+
+        WinHttpCloseHandle(req);
+        WinHttpCloseHandle(conn);
+        WinHttpCloseHandle(session);
+
+        Ok((status, String::from_utf8_lossy(&resp).to_string()))
+    }
+}
+
+struct SendResult {
+    ok: bool,
+    message: String,
+}
 
 struct FeedbackState {
     font: HFONT,
@@ -162,8 +342,8 @@ pub fn open_feedback_window(owner: HWND, cfg: &Rc<RefCell<AppConfig>>) {
             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
             290,
             180,
-            490,
-            445,
+            504,
+            452,
             owner,
             None,
             None,
@@ -247,14 +427,12 @@ unsafe fn copy_to_clipboard(hwnd: HWND, text: &str) -> bool {
         if !ptr.is_null() {
             std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
             let _ = GlobalUnlock(hmem);
-            // CF_UNICODETEXT = 13
             if SetClipboardData(13, HANDLE(hmem.0)).is_ok() {
                 ok = true;
             }
         }
     }
     let _ = CloseClipboard();
-    let _ = HGLOBAL(std::ptr::null_mut());
     ok
 }
 
@@ -278,28 +456,43 @@ unsafe extern "system" fn feedback_wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM
             SendMessageW(cmb, CB_SETCURSEL, WPARAM(0), LPARAM(0));
 
             mk(hwnd, f, w!("STATIC"), "Summary", 0, 18, 54, 65, 20, 0);
-            mk(hwnd, f, w!("EDIT"), "", ES_AUTOHSCROLL as u32 | WS_BORDER.0 | WS_TABSTOP.0, 90, 50, 366, 24, ID_FB_TITLE);
+            mk(hwnd, f, w!("EDIT"), "", ES_AUTOHSCROLL as u32 | WS_BORDER.0 | WS_TABSTOP.0, 90, 50, 380, 24, ID_FB_TITLE);
 
             mk(hwnd, f, w!("STATIC"), "Details", 0, 18, 86, 65, 20, 0);
-            mk(hwnd, f, w!("EDIT"), "", ES_MULTILINE as u32 | ES_AUTOVSCROLL as u32 | ES_WANTRETURN as u32 | WS_VSCROLL.0 | WS_BORDER.0 | WS_TABSTOP.0, 90, 84, 366, 110, ID_FB_BODY);
+            mk(hwnd, f, w!("EDIT"), "", ES_MULTILINE as u32 | ES_AUTOVSCROLL as u32 | ES_WANTRETURN as u32 | WS_VSCROLL.0 | WS_BORDER.0 | WS_TABSTOP.0, 90, 84, 380, 110, ID_FB_BODY);
 
-            let chk = mk(hwnd, f, w!("BUTTON"), "Include anonymous system info (optional — no name, IP, or files)", BS_AUTOCHECKBOX as u32 | WS_TABSTOP.0, 18, 206, 438, 22, ID_FB_SYSINFO);
+            let chk = mk(hwnd, f, w!("BUTTON"), "Include anonymous system info (optional — no name, IP, or files)", BS_AUTOCHECKBOX as u32 | WS_TABSTOP.0, 18, 206, 452, 22, ID_FB_SYSINFO);
             SendMessageW(chk, BM_SETCHECK, WPARAM(1), LPARAM(0));
 
-            let prev = mk(hwnd, st.font_mono, w!("EDIT"), &st.sysinfo_text, ES_MULTILINE as u32 | ES_READONLY as u32 | WS_BORDER.0, 18, 234, 438, 96, ID_FB_PREVIEW);
-            let _ = prev;
+            mk(hwnd, st.font_mono, w!("EDIT"), &st.sysinfo_text, ES_MULTILINE as u32 | ES_READONLY as u32 | WS_BORDER.0, 18, 234, 452, 96, ID_FB_PREVIEW);
 
-            mk(hwnd, f, w!("STATIC"), "", 0, 18, 338, 438, 18, ID_FB_STATUS);
+            let init_status = if FEEDBACK_ENDPOINT.trim().is_empty() {
+                "No account needed once Cloudflare relay URL is configured."
+            } else {
+                "No account needed — sent anonymously."
+            };
+            mk(hwnd, f, w!("STATIC"), init_status, 0, 18, 338, 452, 20, ID_FB_STATUS);
 
-            mk(hwnd, f, w!("BUTTON"), "Copy Report", BS_PUSHBUTTON as u32 | WS_TABSTOP.0, 18, 362, 116, 32, ID_FB_COPY);
-            mk(hwnd, f, w!("BUTTON"), "Open GitHub Issue", BS_PUSHBUTTON as u32 | WS_TABSTOP.0, 144, 362, 152, 32, ID_FB_SEND);
-            mk(hwnd, f, w!("BUTTON"), "Close", BS_PUSHBUTTON as u32 | WS_TABSTOP.0, 374, 362, 82, 32, ID_FB_CLOSE);
+            mk(hwnd, f, w!("BUTTON"), "Send Anonymously", BS_PUSHBUTTON as u32 | WS_TABSTOP.0, 18, 366, 140, 32, ID_FB_SEND);
+            mk(hwnd, f, w!("BUTTON"), "Copy", BS_PUSHBUTTON as u32 | WS_TABSTOP.0, 168, 366, 76, 32, ID_FB_COPY);
+            mk(hwnd, f, w!("BUTTON"), "GitHub Issue", BS_PUSHBUTTON as u32 | WS_TABSTOP.0, 254, 366, 118, 32, ID_FB_GITHUB);
+            mk(hwnd, f, w!("BUTTON"), "Close", BS_PUSHBUTTON as u32 | WS_TABSTOP.0, 392, 366, 78, 32, ID_FB_CLOSE);
             LRESULT(0)
         }
         WM_CTLCOLORSTATIC => {
             let hdc = windows::Win32::Graphics::Gdi::HDC(wparam.0 as *mut _);
             let _ = SetBkMode(hdc, TRANSPARENT);
             LRESULT(GetStockObject(WHITE_BRUSH).0 as isize)
+        }
+        WM_FB_RESULT => {
+            let res = Box::from_raw(lparam.0 as *mut SendResult);
+            let _ = EnableWindow(GetDlgItem(hwnd, ID_FB_SEND as i32).unwrap_or_default(), true);
+            let _ = SetWindowTextW(GetDlgItem(hwnd, ID_FB_STATUS as i32).unwrap_or_default(), &HSTRING::from(res.message));
+            if res.ok {
+                let _ = SetWindowTextW(GetDlgItem(hwnd, ID_FB_TITLE as i32).unwrap_or_default(), w!(""));
+                let _ = SetWindowTextW(GetDlgItem(hwnd, ID_FB_BODY as i32).unwrap_or_default(), w!(""));
+            }
+            LRESULT(0)
         }
         WM_COMMAND => {
             let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut FeedbackState;
@@ -312,6 +505,61 @@ unsafe extern "system" fn feedback_wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM
                         let txt = if on { st.sysinfo_text.as_str() } else { "(system info excluded — nothing extra will be attached)" };
                         let _ = SetWindowTextW(GetDlgItem(hwnd, ID_FB_PREVIEW as i32).unwrap_or_default(), &HSTRING::from(txt));
                     }
+                    ID_FB_SEND => {
+                        let endpoint = FEEDBACK_ENDPOINT.trim();
+                        let is_bug = SendMessageW(GetDlgItem(hwnd, ID_FB_TYPE as i32).unwrap_or_default(), CB_GETCURSEL, WPARAM(0), LPARAM(0)).0 == 0;
+                        let title = get_text(hwnd, ID_FB_TITLE, 128);
+                        let body = get_text(hwnd, ID_FB_BODY, 3000);
+                        let inc = SendMessageW(GetDlgItem(hwnd, ID_FB_SYSINFO as i32).unwrap_or_default(), BM_GETCHECK, WPARAM(0), LPARAM(0)).0 == 1;
+
+                        if title.is_empty() && body.is_empty() {
+                            let _ = SetWindowTextW(GetDlgItem(hwnd, ID_FB_STATUS as i32).unwrap_or_default(), w!("Please enter a summary or details first."));
+                            return LRESULT(0);
+                        }
+                        if endpoint.is_empty() {
+                            let _ = SetWindowTextW(GetDlgItem(hwnd, ID_FB_STATUS as i32).unwrap_or_default(), w!("Relay URL not set yet — use GitHub Issue or Copy for now."));
+                            return LRESULT(0);
+                        }
+
+                        let payload = json!({
+                            "type": if is_bug { "bug" } else { "feedback" },
+                            "title": title,
+                            "body": body.replace("\r\n", "\n"),
+                            "sysinfo": if inc { st.sysinfo_text.replace("\r\n", "\n") } else { String::new() },
+                        }).to_string();
+                        let ep = endpoint.to_string();
+                        let hwnd_val = hwnd.0 as isize;
+
+                        let _ = EnableWindow(GetDlgItem(hwnd, ID_FB_SEND as i32).unwrap_or_default(), false);
+                        let _ = SetWindowTextW(GetDlgItem(hwnd, ID_FB_STATUS as i32).unwrap_or_default(), w!("Sending anonymously..."));
+
+                        std::thread::spawn(move || {
+                            let result = match post_json_https(&ep, &payload) {
+                                Ok((200..=299, resp)) => {
+                                    let num = serde_json::from_str::<Value>(&resp)
+                                        .ok()
+                                        .and_then(|v| v.get("issue").and_then(|n| n.as_u64()))
+                                        .unwrap_or(0);
+                                    let msg = if num > 0 {
+                                        format!("Sent anonymously! Thank you (Issue #{num}).")
+                                    } else {
+                                        "Sent anonymously! Thank you.".into()
+                                    };
+                                    SendResult { ok: true, message: msg }
+                                }
+                                Ok((code, resp)) => {
+                                    let err = serde_json::from_str::<Value>(&resp)
+                                        .ok()
+                                        .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(|s| s.to_string()))
+                                        .unwrap_or_else(|| format!("HTTP {code}"));
+                                    SendResult { ok: false, message: format!("Send failed ({err}). Use Copy or GitHub Issue.") }
+                                }
+                                Err(e) => SendResult { ok: false, message: format!("{e}. Use Copy or GitHub Issue.") },
+                            };
+                            let boxed = Box::into_raw(Box::new(result));
+                            let _ = PostMessageW(HWND(hwnd_val as *mut _), WM_FB_RESULT, WPARAM(0), LPARAM(boxed as isize));
+                        });
+                    }
                     ID_FB_COPY => {
                         let is_bug = SendMessageW(GetDlgItem(hwnd, ID_FB_TYPE as i32).unwrap_or_default(), CB_GETCURSEL, WPARAM(0), LPARAM(0)).0 == 0;
                         let title = get_text(hwnd, ID_FB_TITLE, 256);
@@ -321,7 +569,7 @@ unsafe extern "system" fn feedback_wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM
                         let msg = if copy_to_clipboard(hwnd, &md) { "Copied anonymous report to clipboard." } else { "Clipboard copy failed." };
                         let _ = SetWindowTextW(GetDlgItem(hwnd, ID_FB_STATUS as i32).unwrap_or_default(), &HSTRING::from(msg));
                     }
-                    ID_FB_SEND => {
+                    ID_FB_GITHUB => {
                         let is_bug = SendMessageW(GetDlgItem(hwnd, ID_FB_TYPE as i32).unwrap_or_default(), CB_GETCURSEL, WPARAM(0), LPARAM(0)).0 == 0;
                         let title = get_text(hwnd, ID_FB_TITLE, 256);
                         let body = get_text(hwnd, ID_FB_BODY, 2048);
@@ -335,7 +583,7 @@ unsafe extern "system" fn feedback_wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM
                         let md = compose_markdown(is_bug, &body, inc, &st.sysinfo_text);
                         let url = format!("{REPO_ISSUES_URL}?labels={label}&title={}&body={}", url_encode(eff_title), url_encode(&md));
                         let _ = ShellExecuteW(hwnd, w!("open"), &HSTRING::from(url), None, None, SW_SHOW);
-                        let _ = SetWindowTextW(GetDlgItem(hwnd, ID_FB_STATUS as i32).unwrap_or_default(), &HSTRING::from("Opened pre-filled GitHub issue in your browser."));
+                        let _ = SetWindowTextW(GetDlgItem(hwnd, ID_FB_STATUS as i32).unwrap_or_default(), w!("Opened pre-filled GitHub issue in browser."));
                     }
                     ID_FB_CLOSE => {
                         let _ = DestroyWindow(hwnd);
